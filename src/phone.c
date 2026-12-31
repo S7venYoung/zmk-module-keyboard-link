@@ -100,12 +100,13 @@ static K_WORK_DELAYABLE_DEFINE(timeout_work, expire);
 static void offer_link(int request) {
     bool automatic = request < 0;
     k_spinlock_key_t key = k_spin_lock(&lock);
-    if (peer || (offered && request != 2) || busy) {
+    if (peer || (offered && request < 1) || busy) {
         bool retry = automatic && busy && !peer && !offered;
         k_spin_unlock(&lock, key);
         if (retry) k_work_reschedule(&resume_work, K_SECONDS(2));
         return;
     }
+    bool was_offered = offered;
     k_spin_unlock(&lock, key);
 
     if (request == 2) {
@@ -129,6 +130,24 @@ static void offer_link(int request) {
         k_work_cancel_delayable(&timeout_work);
         (void)bt_unpair(KB_LINK_ID, NULL);
         return;
+    }
+
+    /* A physical 4s hold (request == 1) explicitly authorizes fresh pairing,
+     * replacing any stale companion bond on KB_LINK_ID (never touching HID id 0). */
+    if (request == 1) {
+        if (was_offered && advertiser) {
+            (void)bt_le_ext_adv_stop(advertiser);
+        }
+        key = k_spin_lock(&lock);
+        if (peer) {
+            k_spin_unlock(&lock, key);
+            return;
+        }
+        offered = false;
+        k_spin_unlock(&lock, key);
+        k_work_cancel_delayable(&resume_work);
+        k_work_cancel_delayable(&timeout_work);
+        (void)bt_unpair(KB_LINK_ID, NULL);
     }
 
     if (!automatic) forget_until = 0;
