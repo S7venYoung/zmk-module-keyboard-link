@@ -1,0 +1,12 @@
+name: Module Host Tests
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run host C unit tests
+        run: python3 scripts/test_link.py

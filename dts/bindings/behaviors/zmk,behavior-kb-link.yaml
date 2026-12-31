@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MIT
+description: |
+  Keyboard Link companion behavior.
+  Tap (<2s): cycle screen themes.
+  Hold 2-4s: open theme-only companion link window.
+  Hold >=4s: open companion enrollment and stats authorization window.
+  Hold >=10s twice within 30s: forget bonded mobile device.
+
+compatible: "zmk,behavior-kb-link"
+
+include: zero_param.yaml

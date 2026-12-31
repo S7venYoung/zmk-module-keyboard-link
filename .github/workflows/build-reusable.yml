@@ -1,0 +1,78 @@
+name: Reusable ZMK Keyboard Link Build
+on:
+  workflow_call:
+    inputs:
+      central-board:
+        type: string
+        default: nice_nano//zmk
+      central-shield:
+        type: string
+        required: true
+      central-snippet:
+        type: string
+        default: studio-rpc-usb-uart
+      central-cmake-args:
+        type: string
+        default: "-DCONFIG_ZMK_STUDIO=y -DCONFIG_ZMK_STUDIO_LOCKING=n"
+      peripheral-board:
+        type: string
+        default: nice_nano//zmk
+      peripheral-shield:
+        type: string
+        default: ""
+      artifact-name:
+        type: string
+        default: firmware
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: zmkfirmware/zmk-build-arm:stable
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Initialize West workspace
+        run: |
+          west init -l config
+          west update --narrow
+          west zephyr-export
+      - name: Run Keyboard Link host tests & apply BLE identity patch
+        run: |
+          python3 zmk-module-keyboard-link/scripts/test_link.py
+          python3 zmk-module-keyboard-link/scripts/patch_phone.py zmk/app zephyr
+      - name: Build Peripheral (if configured)
+        if: ${{ inputs.peripheral-shield != '' }}
+        run: |
+          west build -s zmk/app -d build/peripheral -b "${{ inputs.peripheral-board }}" -- \
+            -DZMK_CONFIG="$GITHUB_WORKSPACE/config" \
+            -DSHIELD="${{ inputs.peripheral-shield }}" \
+            -DZMK_EXTRA_MODULES="$GITHUB_WORKSPACE"
+      - name: Build Central (with Keyboard Link)
+        run: |
+          REV=$(git rev-parse --short HEAD)
+          SNIPPET_ARG=""
+          if [ -n "${{ inputs.central-snippet }}" ]; then
+            SNIPPET_ARG="-S ${{ inputs.central-snippet }}"
+          fi
+          west build -s zmk/app -d build/central -b "${{ inputs.central-board }}" $SNIPPET_ARG -- \
+            -DZMK_CONFIG="$GITHUB_WORKSPACE/config" \
+            -DSHIELD="${{ inputs.central-shield }}" \
+            -DZMK_EXTRA_MODULES="$GITHUB_WORKSPACE" \
+            -DKB_LINK_FW_REV="$REV" \
+            ${{ inputs.central-cmake-args }}
+      - name: Collect UF2 firmware
+        run: |
+          mkdir -p firmware
+          C_NAME=$(echo "${{ inputs.central-shield }}" | awk '{print $1}')
+          cp build/central/zephyr/zmk.uf2 "firmware/${C_NAME}-central.uf2"
+          if [ -f build/peripheral/zephyr/zmk.uf2 ]; then
+            P_NAME=$(echo "${{ inputs.peripheral-shield }}" | awk '{print $1}')
+            cp build/peripheral/zephyr/zmk.uf2 "firmware/${P_NAME}-peripheral.uf2"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: firmware/
+          if-no-files-found: error

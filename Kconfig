@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: MIT
+
+config ZMK_KB_LINK_DISPLAY_NICE_VIEW
+    bool "Keyboard Link dual nice!view 160x68 themes and split sync"
+    default n
+    depends on ZMK_DISPLAY
+    depends on ZMK_CUSTOM_SETTINGS
+    help
+      Enables 7 built-in monochrome themes plus custom 160x68 Studio theme
+      storage and split relay synchronization on both halves.
+
+config ZMK_KB_LINK_LEFT_LABEL
+    string "Header label on Central (Left) nice!view screen"
+    default "KB L"
+    depends on ZMK_KB_LINK_DISPLAY_NICE_VIEW
+
+config ZMK_KB_LINK_RIGHT_LABEL
+    string "Header label on Peripheral (Right) nice!view screen"
+    default "KB R"
+    depends on ZMK_KB_LINK_DISPLAY_NICE_VIEW
+
+config ZMK_KB_LINK
+    bool "Keyboard Link companion BLE service and daily key usage logger"
+    default n
+    depends on BT
+    help
+      Exposes a dedicated second BLE identity (id=1) for silent mobile
+      companion auto-reconnect, daily key stats sync, and custom screen
+      theme upload, plus the &kb_link behavior.
+
+config ZMK_KB_LINK_DEVICE_NAME
+    string "BLE advertising name for the companion link identity"
+    default "Keyboard Link"
+    depends on ZMK_KB_LINK
+
+config ZMK_KB_LINK_KEY_COUNT
+    int "Number of physical key positions tracked in daily stats"
+    default 64
+    range 1 128
+    depends on ZMK_KB_LINK
