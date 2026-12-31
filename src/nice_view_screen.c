@@ -93,12 +93,26 @@ void kb_link_screen_apply_remote_status(const struct kbl_status_msg *msg) {
     atomic_set(&dirty, 1);
 }
 
-static inline void px(int x, int y, bool ink) {
-    if (x < 0 || x >= (int)KBL_SCREEN_W || y < 0 || y >= (int)KBL_SCREEN_H) return;
-    unsigned i = (unsigned)y * KBL_SCREEN_W + (unsigned)x;
+static inline void raw_px(int rx, int ry, bool ink) {
+    if (rx < 0 || rx >= (int)KBL_SCREEN_W || ry < 0 || ry >= (int)KBL_SCREEN_H) return;
+#if IS_ENABLED(CONFIG_ZMK_KB_LINK_DISPLAY_ROTATE_180)
+    rx = (int)KBL_SCREEN_W - 1 - rx;
+    ry = (int)KBL_SCREEN_H - 1 - ry;
+#endif
+    unsigned i = (unsigned)ry * KBL_SCREEN_W + (unsigned)rx;
     uint8_t bit = (uint8_t)(0x80u >> (i & 7u));
     if (ink) fb[i >> 3] |= bit;
     else fb[i >> 3] &= (uint8_t)~bit;
+}
+
+static inline void px(int x, int y, bool ink) {
+#if IS_ENABLED(CONFIG_ZMK_KB_LINK_DISPLAY_PORTRAIT)
+    /* Portrait 68x160 -> raw 160x68 (matches stock ZMK nice!view 90 deg CW). */
+    if (x < 0 || x >= (int)KBL_SCREEN_H || y < 0 || y >= (int)KBL_SCREEN_W) return;
+    raw_px((int)KBL_SCREEN_W - 1 - y, x, ink);
+#else
+    raw_px(x, y, ink);
+#endif
 }
 
 static void box(int x, int y, int w, int h, bool ink) {
@@ -198,6 +212,26 @@ static void render_custom(const struct kbl_theme_data *t, const struct view_stat
     const uint8_t *frame = t->frames[tick % frames];
 
     memset(fb, dark ? 0xFF : 0x00, sizeof(fb));
+#if IS_ENABLED(CONFIG_ZMK_KB_LINK_DISPLAY_PORTRAIT)
+    /* Portrait custom layout: top status + centered 68x96 (rotated 96x68) artwork + bottom layer/output */
+    draw_battery(4, 4, s->bat, !dark, dark);
+    for (int y = 0; y < a[7]; y++) {
+        for (int x = 0; x < a[6]; x++) {
+            if (frame[y * 12 + (x >> 3)] & (0x80u >> (x & 7))) {
+                /* Map 96x68 art cleanly into 68x96 center area */
+                px(y, 26 + x + dy, !dark);
+            }
+        }
+    }
+    char ltxt[6];
+    snprintk(ltxt, sizeof(ltxt), "L%u", (unsigned)(s->layer + 1u));
+    draw_text(4, 130, ltxt, 1, !dark);
+    char otxt[8];
+    if (!s->connected) strcpy(otxt, "--");
+    else if (s->usb) strcpy(otxt, "USB");
+    else snprintk(otxt, sizeof(otxt), "BLE%u", (unsigned)(s->ble_prof + 1u));
+    draw_text(4, 144, otxt, 1, !dark);
+#else
     for (int y = 0; y < a[7]; y++) {
         for (int x = 0; x < a[6]; x++) {
             if (frame[y * 12 + (x >> 3)] & (0x80u >> (x & 7))) {
@@ -227,6 +261,7 @@ static void render_custom(const struct kbl_theme_data *t, const struct view_stat
         box(a[14], a[15], 60, 18, dark);
         draw_text(a[14] + 1, a[15] + 2, otxt, 2, !dark);
     }
+#endif
 }
 
 static void render_builtin(const struct view_state *s, uint32_t tick) {
@@ -247,6 +282,95 @@ static void render_builtin(const struct view_state *s, uint32_t tick) {
     const char *side = CONFIG_ZMK_KB_LINK_RIGHT_LABEL;
 #endif
 
+#if IS_ENABLED(CONFIG_ZMK_KB_LINK_DISPLAY_PORTRAIT)
+    /* 68 x 160 vertical portrait layouts for all 7 built-in themes */
+    switch (s->theme) {
+    case 2: /* Minimal Portrait */
+        draw_battery(4, 6, s->bat, ink, dark);
+        draw_text(6, 32, out, 2, ink);
+        box(4, 56, 60, 1, ink);
+        draw_text(6, 68, s->layer_name[0] ? s->layer_name : "BASE", 1, ink);
+        draw_text(6, 92, wpm, 1, ink);
+        draw_text(6, 144, side, 1, ink);
+        break;
+    case 3: { /* Pixel Cat Portrait */
+        int dy = (tick & 2u) ? 1 : 0;
+        draw_battery(4, 4, s->bat, ink, dark);
+        frame_rect(14, 34 + dy, 40, 34, ink);
+        box(16, 28 + dy, 8, 6, ink);
+        box(44, 28 + dy, 8, 6, ink);
+        if ((tick & 7u) == 0) {
+            box(22, 46 + dy, 6, 2, ink);
+            box(40, 46 + dy, 6, 2, ink);
+        } else {
+            box(23, 43 + dy, 4, 6, ink);
+            box(41, 43 + dy, 4, 6, ink);
+        }
+        box(32, 52 + dy, 4, 3, ink);
+        box(6, 50 + dy, 7, 1, ink);
+        box(6, 55 + dy, 7, 1, ink);
+        box(55, 50 + dy, 7, 1, ink);
+        box(55, 55 + dy, 7, 1, ink);
+        draw_text(6, 84, out, 2, ink);
+        draw_text(6, 108, s->layer_name, 1, ink);
+        draw_text(6, 126, wpm, 1, ink);
+        draw_text(6, 146, side, 1, ink);
+        break;
+    }
+    case 4: { /* Wave Portrait */
+        draw_text(4, 6, side, 1, ink);
+        draw_battery(4, 20, s->bat, ink, dark);
+        box(0, 38, 68, 1, ink);
+        for (int i = 0; i < 8; i++) {
+            int phase = ((int)tick + i) & 7;
+            int h = 8 + (phase < 4 ? phase * 7 : (7 - phase) * 7);
+            box(4 + i * 8, 92 - h, 5, h, ink);
+        }
+        draw_text(6, 104, out, 2, ink);
+        draw_text(6, 126, s->layer_name, 1, ink);
+        draw_text(6, 144, wpm, 1, ink);
+        break;
+    }
+    case 5: /* Stacked Tactical Grid */
+        frame_rect(1, 1, 66, 158, ink);
+        box(1, 40, 66, 1, ink);
+        box(1, 80, 66, 1, ink);
+        box(1, 120, 66, 1, ink);
+        draw_text(6, 6, "OUT", 1, ink);
+        draw_text(6, 18, out, 2, ink);
+        draw_text(6, 46, "BAT", 1, ink);
+        draw_battery(4, 58, s->bat, ink, dark);
+        draw_text(6, 86, "LAYER", 1, ink);
+        draw_text(6, 100, s->layer_name, 1, ink);
+        draw_text(6, 126, "SPEED", 1, ink);
+        draw_text(6, 140, wpm, 1, ink);
+        break;
+    case 6: { /* Retro Terminal Portrait */
+        char btxt[12];
+        snprintk(btxt, sizeof(btxt), ">%u%%", (unsigned)s->bat);
+        draw_text(4, 10, side, 1, ink);
+        draw_text(4, 28, ">OUT", 1, ink);
+        draw_text(4, 42, out, 2, ink);
+        draw_text(4, 68, ">LAY", 1, ink);
+        draw_text(4, 82, s->layer_name, 1, ink);
+        draw_text(4, 102, btxt, 1, ink);
+        draw_text(4, 118, wpm, 1, ink);
+        if (tick & 1u) box(4, 138, 10, 12, ink);
+        break;
+    }
+    default: /* 0: Classic Light, 1: Classic Dark (Portrait) */
+        box(0, 0, 68, 18, ink);
+        draw_text(6, 5, side, 1, dark);
+        draw_battery(4, 26, s->bat, ink, dark);
+        box(4, 48, 60, 1, ink);
+        draw_text(6, 58, out, 2, ink);
+        box(4, 84, 60, 1, ink);
+        draw_text(6, 94, "LAYER", 1, ink);
+        draw_text(6, 108, s->layer_name[0] ? s->layer_name : "LAYER0", 1, ink);
+        draw_text(6, 138, wpm, 1, ink);
+        break;
+    }
+#else
     switch (s->theme) {
     case 2:
         draw_text(10, 8, out, 1, ink);
@@ -323,6 +447,7 @@ static void render_builtin(const struct view_state *s, uint32_t tick) {
         draw_text(100, 49, wpm, 1, ink);
         break;
     }
+#endif
 }
 
 static void expand_to_l8(void) {

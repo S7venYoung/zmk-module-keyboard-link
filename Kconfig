@@ -19,6 +19,20 @@ config ZMK_KB_LINK_RIGHT_LABEL
     default "KB R"
     depends on ZMK_KB_LINK_DISPLAY_NICE_VIEW
 
+config ZMK_KB_LINK_DISPLAY_PORTRAIT
+    bool "Render nice!view in 68x160 vertical portrait orientation"
+    default n
+    depends on ZMK_KB_LINK_DISPLAY_NICE_VIEW
+    help
+      Enable for keyboards where nice!view is mounted vertically (e.g. Sofle,
+      Corne, Lily58). Maps portrait (68x160) coordinates onto the 160x68 raw
+      display buffer matching stock ZMK nice!view orientation.
+
+config ZMK_KB_LINK_DISPLAY_ROTATE_180
+    bool "Rotate nice!view output by 180 degrees"
+    default n
+    depends on ZMK_KB_LINK_DISPLAY_NICE_VIEW
+
 config ZMK_KB_LINK
     bool "Keyboard Link companion BLE service and daily key usage logger"
     default n
